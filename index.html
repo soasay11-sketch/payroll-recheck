@@ -1265,7 +1265,8 @@ function startRun(){
   if(!FILES.prev||!FILES.cur){msg.innerHTML=tag("err","파일 필요")+" 전월·금월 급여정산 파일을 모두 골라 주세요.";return}
   if($("#remember").checked) store.set("recheck_pw",pw); else store.del("recheck_pw");
   msg.innerHTML=`<span class="spin"></span> 파일 여는 중…`;
-  setTimeout(()=>{
+  setTimeout(async()=>{
+    await refreshGs(msg);
     try{
       let swapped=S.swapped||false;
       if(FILES.prev.month&&FILES.cur.month){const a=FILES.prev.month,b=FILES.cur.month;if((a>b&&!(a===12&&b===1))||(a===1&&b===12)){[FILES.prev,FILES.cur]=[FILES.cur,FILES.prev];swapped=true;S.swapped=true}}
@@ -1283,7 +1284,8 @@ function rerun(){
   const pw=$("#pw").value||store.get("recheck_pw","");
   for(const k of ["prev","cur"]) if(S.re[k]) FILES[k]=S.re[k];
   S.up="run";renderRebar();
-  setTimeout(()=>{
+  setTimeout(async()=>{
+    await refreshGs();
     try{
       const P=openFile("prev",pw), C=openFile("cur",pw);
       const SL=loadSales(pw);
@@ -1457,6 +1459,13 @@ document.addEventListener("click",e=>{const b=e.target.closest("[data-src]");if(
   document.getElementById("src-gs").hidden=v!=="gs";document.getElementById("src-xl").hidden=v!=="xl";});
 document.addEventListener("click",e=>{if(e.target.id==="gsLoad")gsLoad(); if(e.target.id==="resetBtn")resetAll()});
 function loadScript(src){return new Promise((ok,no)=>{const x=document.createElement("script");x.src=src;x.onload=ok;x.onerror=()=>no(new Error("load"));document.head.appendChild(x)})}
+// 리체크·다시 검사 때마다 구글 매출시트를 새로 읽어요(시트를 고친 뒤 다시 검사해도 예전 값이 남지 않게)
+async function refreshGs(msg){
+  if(S.salesSrc!=="gs"||!$("#gsUrl")||!$("#gsUrl").value.trim()) return;
+  if(msg) msg.innerHTML=`<span class="spin"></span> 매출시트 새로 읽는 중…`;
+  try{ await gsLoad(); }catch(e){}
+  if(msg) msg.innerHTML=`<span class="spin"></span> 파일 여는 중…`;
+}
 async function gsLoad(){
   const u=$("#gsUrl").value.trim(), m=$("#gsMsg");
   const id=(u.match(/\/spreadsheets\/d\/([a-zA-Z0-9_-]+)/)||[])[1];
