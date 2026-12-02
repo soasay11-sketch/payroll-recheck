@@ -625,6 +625,8 @@ function findLabel(S,label,within){
   return null;
 }
 function normDate(x,cellObj){
+  // 10.01·10.2처럼 숫자로 적은 날짜(월.일) — 엑셀 날짜 번호로 읽으면 1/10이 되므로 따로 처리
+  if(typeof x==="number"&&x>=1&&x<13){const s=String(x),[mm,dd]=s.split(".");if(dd&&+dd>=1&&+dd<=31)return `${+mm}/${+dd}`}
   if(cellObj&&cellObj.t==="n"&&typeof x==="number"){const d=XLSX.SSF.parse_date_code(x);if(d)return `${d.m}/${d.d}`}
   if(x instanceof Date) return `${x.getMonth()+1}/${x.getDate()}`;
   const s=String(x??"");
@@ -712,7 +714,7 @@ function readTrainerSheet(ws,t,allMembers){
     for(let r=hr+3;r<=S.maxR;r++){
       if(nz(S.v(r,col("O")))==="합계"){ if(kind==="new") info.listSales=S.n(r,col("G")); break; }
       const name=nz(S.v(r,col("C"))); if(!name) continue;
-      const m={t,kind,row:r,name,date:normDate(S.v(r,col("D")),S.cell(r,col("D"))),route:nz(S.v(r,col("F"))),
+      const dv=S.v(r,col("D")), m={t,kind,row:r,name,dateAlt:(typeof dv==="number"&&dv>=1&&dv<13&&/^\d+\.\d$/.test(String(dv)))?`${Math.floor(dv)}/${+String(dv).split(".")[1]*10}`:null,date:normDate(dv,S.cell(r,col("D"))),route:nz(S.v(r,col("F"))),
         pay:S.n(r,col("J")),gross:S.n(r,col("G"))+S.n(r,col("H"))+S.n(r,col("I")),K:S.n(r,col("K")),hist:kind==="new"?[S.n(r,col("M"))]:parseHist(S.v(r,col("M"))),N:S.n(r,col("N"))};
       (kind==="new"?info.newM:info.remM).push(m); allMembers.push(m);
     }
@@ -840,7 +842,7 @@ function runChecks(prev,cur,opts={}){
   const items=[]; const add=o=>{o.key=[o.rule,o.t,o.m||"",o.sub||""].join("|");items.push(o)};
   const pm=prev.members, cm=cur.members;
   const k=m=>nmBase(m.name)+"|"+m.date;
-  const prevBy={}; for(const m of pm)(prevBy[k(m)]=prevBy[k(m)]||[]).push(m);
+  const prevBy={}; for(const m of pm){(prevBy[k(m)]=prevBy[k(m)]||[]).push(m); if(m.dateAlt){const ka=nmBase(m.name)+"|"+m.dateAlt;(prevBy[ka]=prevBy[ka]||[]).push(m)}}
   const used=new Set();
   const sess={};
   // S1
