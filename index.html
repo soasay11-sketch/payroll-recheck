@@ -789,9 +789,12 @@ function salesChecks(cur,sales,add){
   for(const m of news){
     const names=splitNames(m.name), sub=`${m.date} 등록`;
     let hits=PT.filter(p=>!used.has(p)&&names.includes(p.name));
+    // 같은 이름 결제가 여러 건인데 합계가 안 맞으면(재등록 (2) 등) 이 등록 건 하나만: 금액이 같고 등록일과 같은 날을 먼저
+    if(hits.length>1&&sum(hits.map(p=>p.amount))!==Math.round(m.gross)){ const g0=Math.round(m.gross), dd=+(String(m.date).split("/")[1]||0);
+      const same=hits.filter(p=>p.amount===g0); const pick=same.find(p=>+p.d===dd)||same[0]; if(pick) hits=[pick]; }
     if(!hits.length){ const nb=names.map(nmBase).filter(Boolean), g0=Math.round(m.gross);
       const c=PT.filter(p=>!used.has(p)&&nb.includes(nmBase(p.name)));
-      const one=c.length>1?c.find(p=>p.amount===g0):null; hits=one?[one]:c; }
+      const dd=+(String(m.date).split("/")[1]||0), same=c.filter(p=>p.amount===g0), one=c.length>1?(same.find(p=>+p.d===dd)||same[0]):null; hits=one?[one]:c; }
     let fuzzy=null;
     if(!hits.length){ const f=PT.find(p=>!used.has(p)&&names.some(n=>near(n,p.name))&&p.amount===Math.round(m.gross)); if(f){hits=[f];fuzzy=f} }
     let glued=false;
