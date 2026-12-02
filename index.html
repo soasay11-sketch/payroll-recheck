@@ -789,9 +789,12 @@ function salesChecks(cur,sales,add){
   for(const m of news){
     const names=splitNames(m.name), sub=`${m.date} 등록`;
     let hits=PT.filter(p=>!used.has(p)&&names.includes(p.name));
+    // 같은 이름 결제가 여러 건인데 합계가 안 맞으면(재등록 (2) 등) 이 등록 건 하나만: 금액이 같고 등록일과 같은 날을 먼저
+    if(hits.length>1&&sum(hits.map(p=>p.amount))!==Math.round(m.gross)){ const g0=Math.round(m.gross), dd=+(String(m.date).split("/")[1]||0);
+      const same=hits.filter(p=>p.amount===g0); const pick=same.find(p=>+p.d===dd)||same[0]; if(pick) hits=[pick]; }
     if(!hits.length){ const nb=names.map(nmBase).filter(Boolean), g0=Math.round(m.gross);
       const c=PT.filter(p=>!used.has(p)&&nb.includes(nmBase(p.name)));
-      const one=c.length>1?c.find(p=>p.amount===g0):null; hits=one?[one]:c; }
+      const dd=+(String(m.date).split("/")[1]||0), same=c.filter(p=>p.amount===g0), one=c.length>1?(same.find(p=>+p.d===dd)||same[0]):null; hits=one?[one]:c; }
     let fuzzy=null;
     if(!hits.length){ const f=PT.find(p=>!used.has(p)&&names.some(n=>near(n,p.name))&&p.amount===Math.round(m.gross)); if(f){hits=[f];fuzzy=f} }
     let glued=false;
@@ -1038,10 +1041,11 @@ async function dWrite(name,obj){const id=await dId(name), b="rc"+Math.random().t
   if(!r.ok) throw new Error("DRIVE_"+r.status); const j=await r.json(); if(j.id) G.ids[name]=j.id }
 function metaAt(){return store.get("recheck_meta_at",0)} function touchMeta(){store.set("recheck_meta_at",Date.now())}
 function sessionObj(){return {files:{prev:packF(FILES.prev),cur:packF(FILES.cur),sales:packF(FILES.sales),gs:FILES.gs},salesSrc:S.salesSrc,swapped:S.swapped,gsUrl:$("#gsUrl").value,R,I,T,ROUNDS,MONTH,NEXT,savedAt:S.savedAt,savedMs:S.savedMs||0}}
+const RULE_GONE=new Set(["L5"]); // 더 이상 검사하지 않는 항목(정산금액 대조)은 지난 결과에서도 뺌
 function applySession(x){
   Object.assign(FILES,{prev:null,cur:null,sales:null,gs:null},x.files||{}); for(const k of ["prev","cur","sales"]) FILES[k]=unpackF(FILES[k]);
   S.salesSrc=x.salesSrc||"gs"; S.swapped=!!x.swapped; R=x.R; T=x.T||R.trainers; ROUNDS=x.ROUNDS||[]; MONTH=x.MONTH||""; NEXT=x.NEXT||1; S.savedMs=x.savedMs||0;
-  I=x.I.map(i=>{const ex=EXC.find(e=>e.key===i.key); if(ex&&!i.done) return {...i,reason:ex.reason,done:"예외 등록됨: "+ex.reason}; if(!ex&&i.reason) return {...i,reason:null,done:null}; return i});
+  I=x.I.filter(i=>!RULE_GONE.has(i.rule)).map(i=>{const ex=EXC.find(e=>e.key===i.key); if(ex&&!i.done) return {...i,reason:ex.reason,done:"예외 등록됨: "+ex.reason}; if(!ex&&i.reason) return {...i,reason:null,done:null}; return i});
   if(x.gsUrl) $("#gsUrl").value=x.gsUrl; S.restored=x.savedAt; fillUpload();
 }
 function reapplyExc(){ I=I.map(i=>{const ex=EXC.find(e=>e.key===i.key); if(ex&&!i.done) return {...i,reason:ex.reason,done:"예외 등록됨: "+ex.reason}; if(!ex&&i.reason) return {...i,reason:null,done:null}; return i}) }
@@ -1276,7 +1280,7 @@ function rerun(){
       const res=E.runChecks(P,C,{sales:SL}); res.sales=SL?SL.src:null;
       const n=ROUNDS.length+1; ROUNDS.push({n,at:nowStr()}); S.restored=null; S.sel=null; S.pv=null; S.res=null;
       const nk=new Map(res.items.map(x=>[x.key,x]));
-      let fixed=0;
+      let fixed=0; I=I.filter(i=>!RULE_GONE.has(i.rule));
       for(const i of I){ if(i.done) continue;
         const x=nk.get(i.key);
         if(!x){i.done=`${n}차 검사(수정 파일)에서 맞는 것을 확인했습니다.`;i.round=n;fixed++}
