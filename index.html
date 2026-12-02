@@ -883,7 +883,7 @@ function runChecks(prev,cur,opts={}){
     const moved=p.t!==m.t;
     if(kept&&m.hist.length===p.hist.length&&last>0) add({rule:"S3b",cat:"s",lv:"err",t:m.t,m:m.name,sub,what:"차감이력 미갱신",diff:`+${last}회`,
       why:`차감이력이 전월과 똑같아서 마지막 칸(${last}회)이 이번 달 급여에 반영됐어요. 이력 갱신이 필요해요. 이번 달 수업이 없으면 '/00'을, 있으면 이번 달 횟수를 이어서 적어 주세요.`,
-      calc:`차감이력  전월 ${fmtH(p.hist)}  →  금월 ${fmtH(m.hist)} (변화 없음)\n남은세션  전월 ${p.N}  →  금월 ${m.N}\n급여대장 잔여세션에 들어간 값  ${last}`});
+      calc:`차감이력  전월 ${fmtH(p.hist)}  →  금월 ${fmtH(m.hist)} (변화 없음)\n남은세션  전월 ${p.N}  →  금월 ${m.N}\n급여대장 잔여세션에 들어간 값  ${last}`,_n3:last});
     if(p.N===0&&d0>0) add({rule:"S9",cat:"s",lv:"err",t:m.t,m:m.name,sub,what:"전월 남은 0회인데 이번 달 수업",diff:`+${d0}회`,
       why:`전월 파일에서 남은세션이 0회였는데 이번 달 차감 ${d0}회가 들어갔어요. 재등록·추가 등록이면 신규 등록으로 넣어야 하고, 아니면 차감이력을 확인해 주세요.`,
       calc:`전월 남은 ${p.N}  →  금월 남은 ${m.N}\n이번 달 차감 ${d0}\n차감이력  전월 ${fmtH(p.hist)}  →  금월 ${fmtH(m.hist)}`});
@@ -921,6 +921,14 @@ function runChecks(prev,cur,opts={}){
       for(const i of s7){ i.why+=` 이 회원 때문에 ${s1.t} 트레이너 세션 공식(전월남은 + 신규 − 금월남은 + SPT·GX)이 급여대장 총수업과 ${i._n}회 차이 납니다.`;
         i.calc+=`\n\n트레이너 세션 공식\n${s1.calc}`; } }
     else s1.calc+=`\n목록에서 사라진 회원 남은세션 ${ex}회 포함 (${s7.map(i=>i.m).join(", ")})`;
+  }
+  // S1과 S3b 중복 정리: 차감이력에 이번 달 칸이 없어 잔여세션에 더 들어간 횟수로 공식 차이가 모두 설명되면 S1은 빼고 회원 항목에 합친다
+  for(const s1 of items.filter(i=>i.rule==="S1")){
+    const s3=items.filter(i=>i.rule==="S3b"&&i.t===s1.t), s7=items.filter(i=>i.rule==="S7"&&i._pt===s1.t), x3=sum(s3.map(i=>i._n3)), ex=sum(s7.map(i=>i._n)), d=sess[s1.t].d;
+    if(!s3.length||ex-x3!==d) continue;
+    items.splice(items.indexOf(s1),1);
+    for(const i of s3){ i.why+=` 이 회원 때문에 ${s1.t} 트레이너 세션 공식(전월남은 + 신규 − 금월남은 + SPT·GX)이 급여대장 총수업과 ${i._n3}회 차이 납니다(트레이너 세션 공식 불일치와 같은 원인).`;
+      i.calc+=`\n\n트레이너 세션 공식\n${s1.calc}`; }
   }
   // L1~L5
   const lrows={};
