@@ -871,7 +871,7 @@ function runChecks(prev,cur,opts={}){
     if(p){used.add(p);pairs.push([m,p,p.name!==m.name?"name":"date"])}
     else add({rule:"S8",cat:"s",lv:"warn",t:m.t,m:m.name,sub:`${m.date} 등록`,what:"전월에 없던 잔여회원",diff:`${m.N}회`,
         why:"금월 잔여 목록에 있는데 전월 어느 트레이너 목록에서도 같은 회원(이름+등록일)을 찾지 못했습니다. 이관·양도 출처나 등록일 표기를 확인해 주세요.",
-        calc:`금월 ${m.t} 잔여  등록일 ${m.date} · 등록세션 ${m.K} · 남은 ${m.N}\n차감이력  ${fmtH(m.hist)}\n전월  찾지 못함`});
+        calc:`금월 ${m.t} 잔여  등록일 ${m.date} · 등록세션 ${m.K} · 남은 ${m.N}\n차감이력  ${fmtH(m.hist)}\n전월  찾지 못함`,_imp:m.N+(m.hist.length?m.hist[m.hist.length-1]:0)});
   }
   for(const [m,p,fuzzy] of pairs){
     const sub=`${m.date} 등록`;
@@ -916,6 +916,8 @@ function runChecks(prev,cur,opts={}){
   // 담당 트레이너가 바뀐(인계) 회원: 전월 남은세션을 새 트레이너 쪽으로 옮겨서 트레이너 공식을 다시 계산
   { const mv={}; const mk=t=>(mv[t]=mv[t]||{inN:0,outN:0,list:[]});
     for(const [m,p] of pairs) if(p.t!==m.t){ const lab=`${m.name} ${p.t}→${m.t} ${p.N}회`; mk(m.t).inN+=p.N; mk(m.t).list.push(lab); mk(p.t).outN+=p.N; mk(p.t).list.push(lab); }
+    // 전월에 없던 잔여회원(양도·인계로 이름이 바뀐 경우 등): 금월 남은 + 이번 달 차감 = 전월 남은으로 보고 공식에 넣음
+    for(const i of items) if(i.rule==="S8"&&i._imp!=null){ mk(i.t).inN+=i._imp; mk(i.t).list.push(`${i.m} 전월에 없던 회원 ${i._imp}회`); }
     for(const t of Object.keys(mv)){ const s=sess[t]; if(!s) continue; const adj=mv[t].inN-mv[t].outN; if(!adj) continue;
       const d0=s.d; s.p+=adj; s.c+=adj; s.d+=adj; s.moved=mv[t].list.join(", ");
       const s1=items.find(i=>i.rule==="S1"&&i.t===t);
@@ -1059,14 +1061,16 @@ async function dWrite(name,obj){const id=await dId(name), b="rc"+Math.random().t
   if(!r.ok) throw new Error("DRIVE_"+r.status); const j=await r.json(); if(j.id) G.ids[name]=j.id }
 function metaAt(){return store.get("recheck_meta_at",0)} function touchMeta(){store.set("recheck_meta_at",Date.now())}
 function sessionObj(){return {files:{prev:packF(FILES.prev),cur:packF(FILES.cur),sales:packF(FILES.sales),gs:FILES.gs},salesSrc:S.salesSrc,swapped:S.swapped,gsUrl:$("#gsUrl").value,R,I,T,ROUNDS,MONTH,NEXT,savedAt:S.savedAt,savedMs:S.savedMs||0}}
+// 오류 항목의 예외는 그 달에만 적용(다음 달 같은 트레이너 공식 불일치를 자동으로 넘기지 않게)
+const excFor=i=>EXC.find(e=>e.key===i.key&&(i.lv!=="err"||e.month===MONTH));
 const RULE_GONE=new Set(["L5"]); // 더 이상 검사하지 않는 항목(정산금액 대조)은 지난 결과에서도 뺌
 function applySession(x){
   Object.assign(FILES,{prev:null,cur:null,sales:null,gs:null},x.files||{}); for(const k of ["prev","cur","sales"]) FILES[k]=unpackF(FILES[k]);
   S.salesSrc=x.salesSrc||"gs"; S.swapped=!!x.swapped; R=x.R; T=x.T||R.trainers; ROUNDS=x.ROUNDS||[]; MONTH=x.MONTH||""; NEXT=x.NEXT||1; S.savedMs=x.savedMs||0;
-  I=x.I.filter(i=>!RULE_GONE.has(i.rule)).map(i=>{const ex=EXC.find(e=>e.key===i.key); if(ex&&!i.done) return {...i,reason:ex.reason,done:"예외 등록됨: "+ex.reason}; if(!ex&&i.reason) return {...i,reason:null,done:null}; return i});
+  I=x.I.filter(i=>!RULE_GONE.has(i.rule)).map(i=>{const ex=excFor(i); if(ex&&!i.done) return {...i,reason:ex.reason,done:"예외 등록됨: "+ex.reason}; if(!ex&&i.reason) return {...i,reason:null,done:null}; return i});
   if(x.gsUrl) $("#gsUrl").value=x.gsUrl; S.restored=x.savedAt; fillUpload();
 }
-function reapplyExc(){ I=I.map(i=>{const ex=EXC.find(e=>e.key===i.key); if(ex&&!i.done) return {...i,reason:ex.reason,done:"예외 등록됨: "+ex.reason}; if(!ex&&i.reason) return {...i,reason:null,done:null}; return i}) }
+function reapplyExc(){ I=I.map(i=>{const ex=excFor(i); if(ex&&!i.done) return {...i,reason:ex.reason,done:"예외 등록됨: "+ex.reason}; if(!ex&&i.reason) return {...i,reason:null,done:null}; return i}) }
 async function gConnect(){
   G.state="busy"; G.err=""; renderG();
   try{
@@ -1266,7 +1270,7 @@ function loadSales(pw){
   return null;
 }
 function buildItems(res){
-  return res.items.map(x=>{const ex=EXC.find(e=>e.key===x.key);return {...x,id:NEXT++,reason:ex?ex.reason:null,done:ex?"예외 등록됨: "+ex.reason:null}});
+  return res.items.map(x=>{const ex=excFor(x);return {...x,id:NEXT++,reason:ex?ex.reason:null,done:ex?"예외 등록됨: "+ex.reason:null}});
 }
 function startRun(){
   const msg=$("#runMsg"), pw=$("#pw").value;
@@ -1414,6 +1418,12 @@ function renderPeek(){
     <div class="row" style="margin-top:8px"><button class="btn primary" type="submit">예외로 등록</button><button class="btn ghost" type="button" data-act="cancel">취소</button></div>
     <p class="muted" style="font-size:13px;margin-top:8px">등록한 예외는 '예외 기록'에 쌓이고 다음 리체크에서 다시 묻지 않습니다.</p></form>`;
     else h+=`<div class="row" style="margin-top:18px"><button class="btn" data-act="exc">예외로 등록</button></div>`;
+  }
+  else if(i.lv==="err"){ // 오류도 정당한 사유가 확인되면 예외로 넘길 수 있게
+    if(S.form) h+=`<form id="excForm" style="margin-top:18px"><label for="reason" class="muted">예외 사유 (오류 항목이에요. 파일을 고칠 수 없는 이유를 적어 주세요)</label>
+    <textarea id="reason" placeholder="예: 양도 회원 이희찬 반영, 나머지 4회는 원장 확인" required style="margin-top:6px"></textarea>
+    <div class="row" style="margin-top:8px"><button class="btn primary" type="submit">예외로 등록</button><button class="btn ghost" type="button" data-act="cancel">취소</button></div></form>`;
+    else h+=`<div class="row" style="margin-top:18px"><button class="btn ghost" data-act="exc">고칠 수 없는 이유가 있으면 예외로 등록</button></div>`;
   }
   $("#peekBody").innerHTML=h;
 }
