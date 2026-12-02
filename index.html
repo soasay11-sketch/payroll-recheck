@@ -913,6 +913,14 @@ function runChecks(prev,cur,opts={}){
     add({rule:"S7",cat:"s",lv:"warn",t:cur.trainers.includes(p.t)?p.t:(cur.trainers[0]||p.t),m:p.name,sub:`${p.date} 등록`,what:"남은세션이 있는데 목록에서 사라짐",diff:`${p.N}회`,
       why:`전월 남은 ${p.N}회였는데 금월 어느 트레이너 목록에도 없습니다. 양도, 환불, 퇴사 인계인지 확인해 주세요.${cur.trainers.includes(p.t)?"":` (전월 담당 ${p.t})`}`,
       calc:`전월 ${p.t} ${p.kind==="new"?"이번달 등록":"잔여"} 회원 내역  남은세션 ${p.N}\n금월  없음`,_pt:p.t,_n:p.N}); }
+  // 담당 트레이너가 바뀐(인계) 회원: 전월 남은세션을 새 트레이너 쪽으로 옮겨서 트레이너 공식을 다시 계산
+  { const mv={}; const mk=t=>(mv[t]=mv[t]||{inN:0,outN:0,list:[]});
+    for(const [m,p] of pairs) if(p.t!==m.t){ const lab=`${m.name} ${p.t}→${m.t} ${p.N}회`; mk(m.t).inN+=p.N; mk(m.t).list.push(lab); mk(p.t).outN+=p.N; mk(p.t).list.push(lab); }
+    for(const t of Object.keys(mv)){ const s=sess[t]; if(!s) continue; const adj=mv[t].inN-mv[t].outN; if(!adj) continue;
+      const d0=s.d; s.p+=adj; s.c+=adj; s.d+=adj; s.moved=mv[t].list.join(", ");
+      const s1=items.find(i=>i.rule==="S1"&&i.t===t);
+      if(s1&&s.d===0) items.splice(items.indexOf(s1),1);
+      else if(s1){ s1.diff=`${s.d>0?"+":""}${s.d}회`; s1.why+=` (인계 회원 남은세션 ${adj>0?"+":""}${adj}회를 반영한 차이예요.)`; s1.calc+=`\n\n인계 회원 반영: ${s.moved}\n전월남은 ${adj>0?"+":""}${adj} → 차이 ${d0} → ${s.d}`; } } }
   // S1과 S7 중복 정리: 트레이너 공식 차이가 사라진 회원의 남은세션으로 모두 설명되면 S1은 빼고 회원 항목에 합친다
   for(const s1 of items.filter(i=>i.rule==="S1")){
     const s7=items.filter(i=>i.rule==="S7"&&i._pt===s1.t), ex=sum(s7.map(i=>i._n)), d=sess[s1.t].d;
