@@ -710,13 +710,15 @@ function readTrainerSheet(ws,t,allMembers){
     let hr=0; for(let r=1;r<=S.maxR&&!hr;r++) for(let c=1;c<=S.maxC;c++) if(nz(S.v(r,c)).includes(title)){hr=r;break}
     if(!hr) continue;
     for(let r=hr+3;r<=S.maxR;r++){
-      if(nz(S.v(r,col("O")))==="합계") break;
+      if(nz(S.v(r,col("O")))==="합계"){ if(kind==="new") info.listSales=S.n(r,col("G")); break; }
       const name=nz(S.v(r,col("C"))); if(!name) continue;
       const m={t,kind,row:r,name,date:normDate(S.v(r,col("D")),S.cell(r,col("D"))),route:nz(S.v(r,col("F"))),
         pay:S.n(r,col("J")),gross:S.n(r,col("G"))+S.n(r,col("H"))+S.n(r,col("I")),K:S.n(r,col("K")),hist:kind==="new"?[S.n(r,col("M"))]:parseHist(S.v(r,col("M"))),N:S.n(r,col("N"))};
       (kind==="new"?info.newM:info.remM).push(m); allMembers.push(m);
     }
   }
+  // 개인매출 총합 = '이번달 P.T 등록 회원 내역' 합계 줄의 매출(현금+무통장+카드). 합계 줄이 없으면 회원별 매출을 더함
+  if(info.listSales==null) info.listSales=info.newM.length?info.newM.reduce((s,m)=>s+m.gross,0):null;
   return info;
 }
 function readStaff(wb,out){
@@ -769,6 +771,7 @@ function readSales(grids){
   if(!out.days.length) out.warnings.push("매출시트에서 '1일'~'31일' 탭을 찾지 못했습니다.");
   return out;
 }
+const nmBase = s => String(s||"").replace(/[0-9\s()]/g,"");  // 재등록 구분용 (2)·(3) 등을 뺀 이름
 const sessOf = s => { const m=String(s||"").match(/(\d+)\s*회/); return m?+m[1]:null; };
 const splitNames = s => String(s).split(/[,/·&+]/).map(x=>nz(x)).filter(Boolean);
 function salesChecks(cur,sales,add){
@@ -786,13 +789,16 @@ function salesChecks(cur,sales,add){
   for(const m of news){
     const names=splitNames(m.name), sub=`${m.date} 등록`;
     let hits=PT.filter(p=>!used.has(p)&&names.includes(p.name));
+    if(!hits.length){ const nb=names.map(nmBase).filter(Boolean), g0=Math.round(m.gross);
+      const c=PT.filter(p=>!used.has(p)&&nb.includes(nmBase(p.name)));
+      const one=c.length>1?c.find(p=>p.amount===g0):null; hits=one?[one]:c; }
     let fuzzy=null;
     if(!hits.length){ const f=PT.find(p=>!used.has(p)&&names.some(n=>near(n,p.name))&&p.amount===Math.round(m.gross)); if(f){hits=[f];fuzzy=f} }
     let glued=false;
     if(!hits.length&&m.name.length>=4){ const c=PT.filter(p=>!used.has(p)&&p.name.length>=2&&m.name.includes(p.name.length>=3?p.name.slice(-2):p.name));
       if(c.length>=2&&sum(c.map(p=>p.amount))===Math.round(m.gross)){hits=c;glued=true} }
     if(!hits.length){
-      const o=ODD.find(p=>names.includes(p.name));
+      const o=ODD.find(p=>names.includes(p.name)||names.map(nmBase).includes(nmBase(p.name)));
       if(o){ add({rule:"M4",cat:"m",lv:"warn",t:m.t,m:m.name,sub,what:`PT가 '${o.item}' 항목으로 잡힘`,diff:`${W(o.amount)}원`,
         why:`매출시트에서 이 회원 결제가 PT가 아니라 '${o.item}' 항목으로 들어가 PT 매출 합계에서 빠졌을 수 있습니다.`,calc:`매출시트 ${o.d}일 탭 ${o.row}행\n항목 ${o.item} · ${o.product} · ${W(o.amount)}원`}); continue; }
       add({rule:"M2",cat:"m",lv:"err",t:m.t,m:m.name,sub,what:"매출시트에서 PT 결제를 찾지 못함",diff:`${W(Math.round(m.gross))}원`,
@@ -830,7 +836,7 @@ function runChecks(prev,cur,opts={}){
   const sales=opts.sales||null;
   const items=[]; const add=o=>{o.key=[o.rule,o.t,o.m||"",o.sub||""].join("|");items.push(o)};
   const pm=prev.members, cm=cur.members;
-  const k=m=>m.name+"|"+m.date;
+  const k=m=>nmBase(m.name)+"|"+m.date;
   const prevBy={}; for(const m of pm)(prevBy[k(m)]=prevBy[k(m)]||[]).push(m);
   const used=new Set();
   const sess={};
@@ -876,7 +882,7 @@ function runChecks(prev,cur,opts={}){
     if(p.N===0&&d0>0) add({rule:"S9",cat:"s",lv:"err",t:m.t,m:m.name,sub,what:"전월 남은 0회인데 이번 달 수업",diff:`+${d0}회`,
       why:`전월 파일에서 남은세션이 0회였는데 이번 달 차감 ${d0}회가 들어갔어요. 재등록·추가 등록이면 신규 등록으로 넣어야 하고, 아니면 차감이력을 확인해 주세요.`,
       calc:`전월 남은 ${p.N}  →  금월 남은 ${m.N}\n이번 달 차감 ${d0}\n차감이력  전월 ${fmtH(p.hist)}  →  금월 ${fmtH(m.hist)}`});
-    if(fuzzy) add({rule:"S2",cat:"s",lv:"warn",t:m.t,m:m.name,sub,what:fuzzy==="name"?"회원 이름이 전월과 다름":"등록일이 전월과 다름",diff:fuzzy==="name"?"이름":"등록일",
+    if(fuzzy&&!(fuzzy==="name"&&nmBase(p.name)===nmBase(m.name))) add({rule:"S2",cat:"s",lv:"warn",t:m.t,m:m.name,sub,what:fuzzy==="name"?"회원 이름이 전월과 다름":"등록일이 전월과 다름",diff:fuzzy==="name"?"이름":"등록일",
       why:fuzzy==="name"?`등록일이 같고 이름이 비슷해서 전월 '${p.name}'과 같은 회원으로 보고 검사했습니다. 이름 표기를 맞춰 주세요.`:`이름이 같아서 전월 등록일 '${p.date}'인 회원과 같은 회원으로 보고 검사했습니다. 등록일 표기를 맞춰 주세요.`,
       calc:`전월  ${p.name} · 등록일 ${p.date}\n금월  ${m.name} · 등록일 ${m.date}`});
     if(d!==0&&!(kept&&m.hist.length===p.hist.length)) add({rule:"S3",cat:"s",lv:"err",t:m.t,m:m.name,sub,what:`세션 ${Math.abs(d)}회 안 맞음`,diff:`${d>0?"+":""}${d}회`,
@@ -919,20 +925,15 @@ function runChecks(prev,cur,opts={}){
     const chk=[["L1","신규세션",L.H,sum(s.newM.map(m=>m.hist[0]||0)),"H열","이번달 등록 회원 차감 합","회"],
                ["L2","잔여세션",L.I,sum(s.remM.map(m=>m.hist.length?m.hist[m.hist.length-1]:0)),"I열","잔여 회원 이번달 차감 합","회"],
                ["L3","총수업",L.L,s.total,"L열","총수업개수","회"],
-               ["L4","총매출",L.P,sum(s.newM.map(m=>m.gross)),"P열","이번달 등록 회원 매출 합(현금+무통장+카드)","원"],
-               ["L5","정산금액",L.AC,s.pay,"AC열","정산금액","원"]];
+               ["L4","총매출",L.P,s.listSales,"P열","개인매출 총합(이번달 등록 회원 매출 합계)","원"]];
     lrows[t]={};
     for(const [rule,label,a,b,ac,bc,u] of chk){
       const ok=b!==null&&r0(a)===r0(b); lrows[t][rule]=ok;
       if(!ok){const dd=b===null?null:r0(a)-r0(b);
         add({rule,cat:"l",lv:"err",t,m:"",sub:"",what:`${label}이 개인시트와 다름`,diff:dd===null?"값 없음":`${dd.toLocaleString("ko-KR")}${u}`,
         why:b===null?`개인시트에서 '${bc}' 값을 찾지 못했습니다.`:`급여대장(PT) ${label}과 개인시트 ${bc}가 맞지 않습니다.`,
-        calc:`급여대장(PT) ${ac}   ${r0(a).toLocaleString("ko-KR")}\n개인시트 ${bc}   ${b===null?"(없음)":r0(b).toLocaleString("ko-KR")}`+(rule==="L4"&&s.sales!==null?`\n(참고) 개인시트 '총매출' 칸   ${r0(s.sales).toLocaleString("ko-KR")}`:"")});}
+        calc:`급여대장(PT) ${ac}   ${r0(a).toLocaleString("ko-KR")}\n개인시트 ${bc}   ${b===null?"(없음)":r0(b).toLocaleString("ko-KR")}`});}
     }
-    {const ms=r0(sum(s.newM.map(m=>m.gross)));
-     if(s.sales!==null&&r0(s.sales)!==ms) add({rule:"L4b",cat:"l",lv:"err",t,m:"",sub:"",what:"개인시트 총매출 칸이 회원별 매출 합과 다름",diff:`${(r0(s.sales)-ms).toLocaleString("ko-KR")}원`,
-       why:"개인시트 위쪽 '총매출' 칸(워크인+개인역량+기타)이 아래 이번달 등록 회원들의 매출(현금+무통장+카드) 합계와 맞지 않습니다. 등록경로(워크인/개인) 분류나 수식을 확인해 주세요.",
-       calc:`개인시트 '총매출' 칸   ${r0(s.sales).toLocaleString("ko-KR")}  (워크인 ${r0(s.walk||0).toLocaleString("ko-KR")} + 개인역량 ${r0(s.own||0).toLocaleString("ko-KR")} …)\n이번달 등록 회원 매출 합   ${ms.toLocaleString("ko-KR")}`});}
   }
   for(const n of cur.extraSheets) add({rule:"L0",cat:"l",lv:"err",t:n,m:"",sub:"",what:"개인시트는 있는데 급여대장에 없음",diff:"대장 없음",why:`${n} 개인시트에 회원이 있는데 급여대장(PT)에 이 트레이너가 없습니다.`,calc:`개인시트  ${n}\n급여대장(PT)  없음`});
   // A1~A4
@@ -1361,8 +1362,8 @@ function refTables(){
   const lr=T.filter(t=>R.lrows[t]);
   return `<p class="cap">① 전월남은(신규+잔여) + 금월 신규등록세션 − 금월남은 + SPT/GX = 금월 총 수업수</p><div class="wrapx"><table><thead><tr><th>트레이너</th><th>전월남은</th><th>+ 신규등록</th><th>− 금월남은</th><th>+ SPT/GX</th><th>= 계산</th><th>급여대장 총수업</th><th>차이</th></tr></thead><tbody>
   ${tr.map(n=>{const {p,nw,r,g,c,led,d,gone}=R.sess[n];return `<tr><td>${esc(n)}</td>${[p,nw,r,g,c,led].map(v=>`<td class="num">${v}</td>`).join("")}<td class="num ${d?(gone?"warn":"bad"):"good"}" title="${gone?esc("목록에서 사라진 회원: "+gone):""}">${d?(d>0?"+":"")+d:"0"}</td></tr>`}).join("")}</tbody></table></div>
-  <p class="cap">② 급여대장(PT)과 트레이너 개인시트 비교</p><div class="wrapx"><table><thead><tr><th>트레이너</th><th>신규세션</th><th>잔여세션</th><th>총수업</th><th>총매출</th><th>정산금액</th></tr></thead><tbody>
-  ${lr.map(n=>`<tr><td>${esc(n)}</td>${["L1","L2","L3","L4","L5"].map(k=>R.lrows[n][k]).map(v=>`<td class="${v?"good":"bad"}">${v?"일치":"불일치"}</td>`).join("")}</tr>`).join("")}</tbody></table></div>
+  <p class="cap">② 급여대장(PT)과 트레이너 개인시트 비교</p><div class="wrapx"><table><thead><tr><th>트레이너</th><th>신규세션</th><th>잔여세션</th><th>총수업</th><th>총매출</th></tr></thead><tbody>
+  ${lr.map(n=>`<tr><td>${esc(n)}</td>${["L1","L2","L3","L4"].map(k=>R.lrows[n][k]).map(v=>`<td class="${v?"good":"bad"}">${v?"일치":"불일치"}</td>`).join("")}</tr>`).join("")}</tbody></table></div>
   <p class="cap">③ 매출시트 '매출 총계' PT 합계와 급여대장 총매출 비교</p>${R.sales?`<div class="wrapx"><table><thead><tr><th>구분</th><th>매출시트</th><th>급여대장</th><th>차이</th></tr></thead><tbody>
   <tr><td>PT 총매출</td><td class="num">${won(R.salesTotal)}</td><td class="num">${won(R.ledgerTotal)}</td><td class="num ${R.salesTotal-R.ledgerTotal?"bad":"good"}">${won(R.salesTotal-R.ledgerTotal)}</td></tr></tbody></table></div>`:`<p class="muted" style="font-size:13.5px">매출시트를 넣지 않아 건너뛰었어요.</p>`}`;
 }
