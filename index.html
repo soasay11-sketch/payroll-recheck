@@ -919,7 +919,7 @@ function runChecks(prev,cur,opts={}){
     const chk=[["L1","신규세션",L.H,sum(s.newM.map(m=>m.hist[0]||0)),"H열","이번달 등록 회원 차감 합","회"],
                ["L2","잔여세션",L.I,sum(s.remM.map(m=>m.hist.length?m.hist[m.hist.length-1]:0)),"I열","잔여 회원 이번달 차감 합","회"],
                ["L3","총수업",L.L,s.total,"L열","총수업개수","회"],
-               ["L4","총매출",L.P,s.sales,"P열","총매출","원"],
+               ["L4","총매출",L.P,sum(s.newM.map(m=>m.gross)),"P열","이번달 등록 회원 매출 합(현금+무통장+카드)","원"],
                ["L5","정산금액",L.AC,s.pay,"AC열","정산금액","원"]];
     lrows[t]={};
     for(const [rule,label,a,b,ac,bc,u] of chk){
@@ -927,8 +927,12 @@ function runChecks(prev,cur,opts={}){
       if(!ok){const dd=b===null?null:r0(a)-r0(b);
         add({rule,cat:"l",lv:"err",t,m:"",sub:"",what:`${label}이 개인시트와 다름`,diff:dd===null?"값 없음":`${dd.toLocaleString("ko-KR")}${u}`,
         why:b===null?`개인시트에서 '${bc}' 값을 찾지 못했습니다.`:`급여대장(PT) ${label}과 개인시트 ${bc}가 맞지 않습니다.`,
-        calc:`급여대장(PT) ${ac}   ${r0(a).toLocaleString("ko-KR")}\n개인시트 ${bc}   ${b===null?"(없음)":r0(b).toLocaleString("ko-KR")}`});}
+        calc:`급여대장(PT) ${ac}   ${r0(a).toLocaleString("ko-KR")}\n개인시트 ${bc}   ${b===null?"(없음)":r0(b).toLocaleString("ko-KR")}`+(rule==="L4"&&s.sales!==null?`\n(참고) 개인시트 '총매출' 칸   ${r0(s.sales).toLocaleString("ko-KR")}`:"")});}
     }
+    {const ms=r0(sum(s.newM.map(m=>m.gross)));
+     if(s.sales!==null&&r0(s.sales)!==ms) add({rule:"L4b",cat:"l",lv:"err",t,m:"",sub:"",what:"개인시트 총매출 칸이 회원별 매출 합과 다름",diff:`${(r0(s.sales)-ms).toLocaleString("ko-KR")}원`,
+       why:"개인시트 위쪽 '총매출' 칸(워크인+개인역량+기타)이 아래 이번달 등록 회원들의 매출(현금+무통장+카드) 합계와 맞지 않습니다. 등록경로(워크인/개인) 분류나 수식을 확인해 주세요.",
+       calc:`개인시트 '총매출' 칸   ${r0(s.sales).toLocaleString("ko-KR")}  (워크인 ${r0(s.walk||0).toLocaleString("ko-KR")} + 개인역량 ${r0(s.own||0).toLocaleString("ko-KR")} …)\n이번달 등록 회원 매출 합   ${ms.toLocaleString("ko-KR")}`});}
   }
   for(const n of cur.extraSheets) add({rule:"L0",cat:"l",lv:"err",t:n,m:"",sub:"",what:"개인시트는 있는데 급여대장에 없음",diff:"대장 없음",why:`${n} 개인시트에 회원이 있는데 급여대장(PT)에 이 트레이너가 없습니다.`,calc:`개인시트  ${n}\n급여대장(PT)  없음`});
   // A1~A4
